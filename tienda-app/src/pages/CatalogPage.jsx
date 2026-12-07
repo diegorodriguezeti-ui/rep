@@ -16,10 +16,10 @@ import {
   ENGINE_BRANDS,
   PART_BRANDS,
   CATEGORIES,
-  normalizePartNumber,
   mapRepuesto,
   buildWhatsAppUrl,
   mergeUniqueOptions,
+  matchesPartSearch,
 } from '../utils/parts';
 
 export default function CatalogPage() {
@@ -74,9 +74,6 @@ export default function CatalogPage() {
   );
 
   const filteredItems = useMemo(() => {
-    const cleanQuery = normalizePartNumber(query);
-    const rawQuery = query.trim().toLowerCase();
-
     return items.filter((item) => {
       if (
         engineBrand &&
@@ -91,15 +88,7 @@ export default function CatalogPage() {
         return false;
       }
 
-      if (!rawQuery) return true;
-
-      const normPart = item.part_number_clean || normalizePartNumber(item.part_number);
-      const normRefs = item.cross_references_clean || normalizePartNumber(item.cross_references);
-      const nameMatch = item.nombre.toLowerCase().includes(rawQuery);
-      const appMatch = item.aplicacion_motores.toLowerCase().includes(rawQuery);
-      const partMatch = cleanQuery && (normPart.includes(cleanQuery) || normRefs.includes(cleanQuery));
-
-      return Boolean(partMatch || nameMatch || appMatch);
+      return matchesPartSearch(item, query);
     });
   }, [items, query, engineBrand, category, partBrand]);
 

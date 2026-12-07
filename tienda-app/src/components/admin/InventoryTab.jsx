@@ -24,6 +24,7 @@ import {
   normalizePartNumber,
   mergeUniqueOptions,
   calcMarginPercent,
+  matchesPartSearch,
 } from '../../utils/parts';
 
 const EMPTY_FORM = {
@@ -321,14 +322,11 @@ export default function InventoryTab({ onInventoryChange }) {
       return false;
     }
     if (!search.trim()) return true;
-    const q = normalizePartNumber(search);
+    const raw = search.trim().toLowerCase();
     return (
-      (item.part_number_clean || normalizePartNumber(item.part_number)).includes(q) ||
-      (item.cross_references_clean || normalizePartNumber(item.cross_references)).includes(q) ||
-      item.nombre.toLowerCase().includes(search.toLowerCase()) ||
-      item.ubicacion_estante.toLowerCase().includes(search.toLowerCase()) ||
-      item.categoria.toLowerCase().includes(search.toLowerCase()) ||
-      item.marca_repuesto.toLowerCase().includes(search.toLowerCase())
+      matchesPartSearch(item, search) ||
+      item.ubicacion_estante.toLowerCase().includes(raw) ||
+      item.marca_repuesto.toLowerCase().includes(raw)
     );
   });
 

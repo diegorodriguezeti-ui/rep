@@ -68,12 +68,12 @@ export function formatCorrelativo(docOrValue) {
 }
 
 /**
- * Normaliza un número de parte OEM eliminando guiones, espacios y caracteres especiales
- * para búsquedas equivalentes (ej. "1R0750" === "1R-0750").
+ * Normaliza un número de parte o referencia eliminando guiones, espacios y caracteres especiales.
  */
+export const normalize = (str) => String(str || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
 export function normalizePartNumber(value) {
-  if (!value) return '';
-  return String(value).replace(/[-\s_./]/g, '').toLowerCase();
+  return normalize(value).toLowerCase();
 }
 
 /**
@@ -95,23 +95,32 @@ function resolveInStock(row) {
 export function mapRepuesto(row) {
   if (!row) return null;
   const stockQty = Number(row.stock_actual ?? 0);
-  const crossRefs = Array.isArray(row.cross_references)
-    ? row.cross_references.join(', ')
-    : row.cross_references || '';
-  const engineApps = Array.isArray(row.aplicacion_motores)
-    ? row.aplicacion_motores.join(', ')
-    : row.aplicacion_motores || '';
+  const crossRefsList = Array.isArray(row.cross_references)
+    ? row.cross_references.map((s) => String(s).trim()).filter(Boolean)
+    : row.cross_references
+      ? String(row.cross_references).split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+  const crossRefs = crossRefsList.join(', ');
+
+  const engineAppsList = Array.isArray(row.aplicacion_motores)
+    ? row.aplicacion_motores.map((s) => String(s).trim()).filter(Boolean)
+    : row.aplicacion_motores
+      ? String(row.aplicacion_motores).split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+  const engineApps = engineAppsList.join(', ');
 
   return {
     id: row.id,
     part_number: row.part_number || '',
-    part_number_clean: row.part_number_clean || normalizePartNumber(row.part_number),
+    part_number_clean: row.part_number_clean || normalize(row.part_number),
     cross_references: crossRefs,
-    cross_references_clean: row.cross_references_clean || normalizePartNumber(crossRefs),
+    cross_references_list: crossRefsList,
+    cross_references_clean: row.cross_references_clean || normalize(crossRefs),
     nombre: row.nombre || 'Repuesto Diésel',
     categoria: row.categoria || 'Otros',
     marca_repuesto: row.marca_repuesto || '',
     aplicacion_motores: engineApps,
+    aplicacion_motores_list: engineAppsList,
     notas_tecnicas: row.notas_tecnicas || '',
     imagen_url: row.imagen_url || '/LOGO.png',
     disponibilidad: row.disponibilidad ?? null,
@@ -125,6 +134,35 @@ export function mapRepuesto(row) {
     visible_en_web: row.visible_en_web ?? true,
     forzar_bajo_pedido: Boolean(row.forzar_bajo_pedido),
   };
+}
+
+/**
+ * Evalúa si un repuesto coincide con el término de búsqueda en part_number,
+ * cross_references, nombre, categoria o aplicacion_motores (ignorando guiones y espacios).
+ */
+export function matchesPartSearch(item, searchTerm) {
+  const raw = String(searchTerm || '').trim().toLowerCase();
+  if (!raw) return true;
+
+  const cleanTerm = normalize(searchTerm);
+
+  const partMatch =
+    cleanTerm &&
+    (normalize(item.part_number).includes(cleanTerm) ||
+      normalize(item.part_number_clean).includes(cleanTerm));
+
+  const crossMatch =
+    cleanTerm &&
+    ((item.cross_references_list || []).some((ref) => normalize(ref).includes(cleanTerm)) ||
+      normalize(item.cross_references_clean).includes(cleanTerm));
+
+  const nameMatch = (item.nombre || '').toLowerCase().includes(raw);
+  const categoryMatch = (item.categoria || '').toLowerCase().includes(raw);
+  const engineMatch = (item.aplicacion_motores_list || []).some(
+    (eng) => eng.toLowerCase().includes(raw) || (cleanTerm && normalize(eng).includes(cleanTerm))
+  );
+
+  return Boolean(partMatch || crossMatch || nameMatch || categoryMatch || engineMatch);
 }
 
 /**

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Search, Plus, Trash2, FileText, CheckCircle2, AlertCircle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
-import { mapRepuesto, normalizePartNumber, formatCorrelativo } from '../../utils/parts';
+import { mapRepuesto, formatCorrelativo, matchesPartSearch } from '../../utils/parts';
 import { generateRepDocumentPDF } from '../../utils/pdfGenerator';
 
 export default function QuoterTab({ onDocumentProcessed }) {
@@ -26,21 +26,15 @@ export default function QuoterTab({ onDocumentProcessed }) {
   async function loadInventory() {
     const { data } = await supabase
       .from('inventario_rep')
-      .select('id, part_number, part_number_clean, nombre, stock_actual, precio_detal_usd')
+      .select(
+        'id, part_number, part_number_clean, cross_references, cross_references_clean, nombre, categoria, aplicacion_motores, stock_actual, precio_detal_usd'
+      )
       .order('part_number', { ascending: true });
     if (data) setInventory(data.map(mapRepuesto));
   }
 
   const searchResults = search.trim()
-    ? inventory
-        .filter((item) => {
-          const q = normalizePartNumber(search);
-          return (
-            (item.part_number_clean || normalizePartNumber(item.part_number)).includes(q) ||
-            item.nombre.toLowerCase().includes(search.toLowerCase())
-          );
-        })
-        .slice(0, 6)
+    ? inventory.filter((item) => matchesPartSearch(item, search)).slice(0, 6)
     : [];
 
   function addToCart(item) {

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node scripts/vercel-build.mjs",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap.js"
+    },
+    {
+      "source": "/repuesto/:part_number",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|Googlebot|facebookexternalhit|Twitterbot).*"
+        }
+      ],
+      "destination": "/api/og-repuesto.js?part_number=:part_number"
+    },
+    {
+      "source": "/repuesto/:part_number",
+      "destination": "/tienda.html"
+    },
+    {
+      "source": "/tienda",
+      "destination": "/tienda.html"
+    },
+    {
+      "source": "/tienda/:path*",
+      "destination": "/tienda.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/tienda.html"
+    },
+    {
+      "source": "/admin/:path*",
+      "destination": "/tienda.html"
+    }
+  ]
+}

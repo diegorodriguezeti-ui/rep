@@ -14,6 +14,7 @@ import {
   Wallet,
   MapPin,
   Scale,
+  Star,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import {
@@ -43,6 +44,7 @@ const EMPTY_FORM = {
   imagen_url: '',
   visible_en_web: true,
   forzar_bajo_pedido: false,
+  destacado: false,
 };
 
 const formatUSD = (val) =>
@@ -56,6 +58,7 @@ export default function InventoryTab({ onInventoryChange }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [onlyFeatured, setOnlyFeatured] = useState(false);
 
   // Modal CRUD
   const [modalOpen, setModalOpen] = useState(false);
@@ -81,8 +84,9 @@ export default function InventoryTab({ onInventoryChange }) {
     const { data, error } = await supabase
       .from('inventario_rep')
       .select(
-        'id, part_number, part_number_clean, cross_references, cross_references_clean, nombre, categoria, marca_repuesto, aplicacion_motores, stock_actual, stock_minimo, ubicacion_estante, costo_usd, precio_detal_usd, imagen_url, notas_tecnicas, visible_en_web, forzar_bajo_pedido'
+        'id, part_number, part_number_clean, cross_references, cross_references_clean, nombre, categoria, marca_repuesto, aplicacion_motores, stock_actual, stock_minimo, ubicacion_estante, costo_usd, precio_detal_usd, imagen_url, notas_tecnicas, visible_en_web, forzar_bajo_pedido, destacado'
       )
+      .order('destacado', { ascending: false })
       .order('part_number', { ascending: true });
 
     if (!error && data) {
@@ -104,7 +108,7 @@ export default function InventoryTab({ onInventoryChange }) {
     [items]
   );
 
-  // Resumen financiero en vivo (Estilo Wink)
+  // Resumen financiero en vivo (Solo mercancía física disponible: stock_actual > 0 y !forzar_bajo_pedido)
   const kpis = useMemo(() => {
     let totalCost = 0;
     let totalRetail = 0;
@@ -113,8 +117,10 @@ export default function InventoryTab({ onInventoryChange }) {
     for (const item of items) {
       const qty = Number(item.stock_actual || 0);
       const min = Number(item.stock_minimo || 0);
-      totalCost += qty * Number(item.costo_usd || 0);
-      totalRetail += qty * Number(item.precio_detal_usd || 0);
+      if (qty > 0 && !item.forzar_bajo_pedido) {
+        totalCost += qty * Number(item.costo_usd || 0);
+        totalRetail += qty * Number(item.precio_detal_usd || 0);
+      }
       if (qty <= min) {
         lowStockCount += 1;
       }
@@ -202,6 +208,33 @@ export default function InventoryTab({ onInventoryChange }) {
     }
   }
 
+  async function toggleDestacado(item) {
+    const nextVal = !Boolean(item.destacado);
+
+    setItems((prev) => {
+      const updated = prev.map((row) =>
+        row.id === item.id ? { ...row, destacado: nextVal } : row
+      );
+      updated.sort((a, b) => Number(b.destacado) - Number(a.destacado));
+      return updated;
+    });
+
+    const { error } = await supabase
+      .from('inventario_rep')
+      .update({ destacado: nextVal })
+      .eq('id', item.id);
+
+    if (error) {
+      setItems((prev) => {
+        const reverted = prev.map((row) =>
+          row.id === item.id ? { ...row, destacado: !nextVal } : row
+        );
+        reverted.sort((a, b) => Number(b.destacado) - Number(a.destacado));
+        return reverted;
+      });
+    }
+  }
+
   async function handleImageUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -255,6 +288,7 @@ export default function InventoryTab({ onInventoryChange }) {
       imagen_url: item.imagen_url === '/LOGO.png' ? '' : item.imagen_url,
       visible_en_web: item.visible_en_web ?? true,
       forzar_bajo_pedido: Boolean(item.forzar_bajo_pedido),
+      destacado: Boolean(item.destacado),
     });
     setFeedback('');
     setModalOpen(true);
@@ -292,6 +326,7 @@ export default function InventoryTab({ onInventoryChange }) {
       imagen_url: form.imagen_url.trim() || null,
       visible_en_web: Boolean(form.visible_en_web),
       forzar_bajo_pedido: Boolean(form.forzar_bajo_pedido),
+      destacado: Boolean(form.destacado),
     };
 
     try {
@@ -319,6 +354,9 @@ export default function InventoryTab({ onInventoryChange }) {
 
   const filtered = items.filter((item) => {
     if (onlyLowStock && Number(item.stock_actual || 0) > Number(item.stock_minimo || 0)) {
+      return false;
+    }
+    if (onlyFeatured && !item.destacado) {
       return false;
     }
     if (!search.trim()) return true;
@@ -431,6 +469,19 @@ export default function InventoryTab({ onInventoryChange }) {
               className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-300 bg-white text-sm outline-none focus:border-[#E31E24]"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => setOnlyFeatured((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition ${
+              onlyFeatured
+                ? 'bg-amber-50 border-amber-400 text-amber-800'
+                : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            <Star className={`w-3.5 h-3.5 ${onlyFeatured ? 'fill-amber-400 text-amber-500' : ''}`} />
+            <span>Destacados</span>
+          </button>
 
           {onlyLowStock && (
             <button
@@ -626,6 +677,18 @@ export default function InventoryTab({ onInventoryChange }) {
 
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleDestacado(item)}
+                          className={`p-1.5 rounded-lg transition ${
+                            item.destacado
+                              ? 'text-amber-500 bg-amber-50 hover:bg-amber-100'
+                              : 'text-gray-400 hover:text-amber-500 hover:bg-gray-100'
+                          }`}
+                          title={item.destacado ? 'Quitar de Destacados' : 'Marcar como Destacado en Tienda'}
+                        >
+                          <Star className={`w-4 h-4 ${item.destacado ? 'fill-amber-400' : ''}`} />
+                        </button>
                         <button
                           type="button"
                           onClick={() => openEdit(item)}

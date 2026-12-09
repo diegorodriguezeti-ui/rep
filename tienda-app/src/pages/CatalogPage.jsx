@@ -10,6 +10,8 @@ import {
   Wrench,
   X,
   AlertCircle,
+  Star,
+  ChevronDown,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
@@ -22,6 +24,8 @@ import {
   matchesPartSearch,
 } from '../utils/parts';
 
+const PAGE_SIZE = 12;
+
 export default function CatalogPage() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -31,11 +35,18 @@ export default function CatalogPage() {
   const [engineBrand, setEngineBrand] = useState('');
   const [category, setCategory] = useState('');
   const [partBrand, setPartBrand] = useState('');
+  const [availability, setAvailability] = useState('all'); // 'all' | 'en_stock' | 'bajo_pedido'
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   useEffect(() => {
     document.title = 'Catálogo Técnico de Repuestos | REP Store';
     fetchCatalog();
   }, []);
+
+  // Reiniciar paginación a 12 cuando cambia cualquier filtro o búsqueda
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [query, engineBrand, category, partBrand, availability]);
 
   async function fetchCatalog() {
     if (!isSupabaseConfigured) {
@@ -50,12 +61,16 @@ export default function CatalogPage() {
       const { data, error: sbError } = await supabase
         .from('catalogo_publico_web')
         .select(
-          'id, part_number, part_number_clean, cross_references, cross_references_clean, nombre, categoria, marca_repuesto, aplicacion_motores, imagen_url, notas_tecnicas, disponibilidad'
+          'id, part_number, part_number_clean, cross_references, cross_references_clean, nombre, categoria, marca_repuesto, aplicacion_motores, imagen_url, notas_tecnicas, disponibilidad, destacado'
         )
+        .order('destacado', { ascending: false })
         .order('part_number', { ascending: true });
 
       if (sbError) throw sbError;
-      setItems((data || []).map(mapRepuesto).filter(Boolean));
+      const mapped = (data || []).map(mapRepuesto).filter(Boolean);
+      // Garantizar destacados primero incluso si el orden del servidor varía
+      mapped.sort((a, b) => Number(b.destacado) - Number(a.destacado));
+      setItems(mapped);
     } catch (err) {
       setError(err.message || 'Error cargando el catálogo público.');
     } finally {
@@ -87,33 +102,62 @@ export default function CatalogPage() {
       if (partBrand && !item.marca_repuesto.toLowerCase().includes(partBrand.toLowerCase())) {
         return false;
       }
+      if (availability === 'en_stock') {
+        const matchStock =
+          item.disponibilidad === 'en_stock' ||
+          (item.disponibilidad !== 'bajo_pedido' && item.en_stock);
+        if (!matchStock) return false;
+      }
+      if (availability === 'bajo_pedido') {
+        const matchOrder =
+          item.disponibilidad === 'bajo_pedido' ||
+          (item.disponibilidad !== 'en_stock' && !item.en_stock);
+        if (!matchOrder) return false;
+      }
 
       return matchesPartSearch(item, query);
     });
-  }, [items, query, engineBrand, category, partBrand]);
+  }, [items, query, engineBrand, category, partBrand, availability]);
 
-  const hasActiveFilters = Boolean(query || engineBrand || category || partBrand);
+  const displayedItems = useMemo(
+    () => filteredItems.slice(0, visibleCount),
+    [filteredItems, visibleCount]
+  );
+
+  const remainingCount = Math.max(0, filteredItems.length - displayedItems.length);
+
+  const hasActiveFilters = Boolean(
+    query || engineBrand || category || partBrand || availability !== 'all'
+  );
 
   function clearFilters() {
     setQuery('');
     setEngineBrand('');
     setCategory('');
     setPartBrand('');
+    setAvailability('all');
   }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
-      {/* Banner Técnico */}
-      <div className="bg-[#1F2937] rounded-2xl p-6 sm:p-8 text-white mb-8 relative overflow-hidden shadow-lg">
+      {/* Banner Técnico con Fondo Motor Caterpillar C15 Acert */}
+      <div className="rounded-2xl p-6 sm:p-10 text-white mb-8 relative overflow-hidden shadow-lg bg-slate-950">
+        <img
+          src="/banner-c15.jfif"
+          alt="Motor Diésel Caterpillar C15 Acert"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-55"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-900/85 to-slate-900/70" />
+
         <div className="relative z-10 max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-xs font-tech uppercase tracking-wider text-red-300 mb-3">
-            <Wrench className="w-3.5 h-3.5" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E31E24]/20 border border-[#E31E24]/50 text-xs font-tech uppercase tracking-wider text-red-300 mb-3 backdrop-blur-xs">
+            <Wrench className="w-3.5 h-3.5 text-[#E31E24]" />
             REPUESTOS REP STORE
           </div>
           <h1 className="text-2xl sm:text-4xl font-black font-heading tracking-tight mb-2">
             Repuestos Diésel OEM & Aftermarket Premium
           </h1>
-          <p className="text-gray-300 text-sm sm:text-base">
+          <p className="text-gray-200 text-sm sm:text-base">
             Busca al instante por N° de Parte OEM (ej. <span className="font-tech text-white">1R-0750</span> o{' '}
             <span className="font-tech text-white">1R0750</span>), referencias cruzadas o aplicación de motor.
           </p>
@@ -143,7 +187,7 @@ export default function CatalogPage() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3 items-center">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
           <select
             value={engineBrand}
             onChange={(e) => setEngineBrand(e.target.value)}
@@ -182,8 +226,32 @@ export default function CatalogPage() {
               </option>
             ))}
           </select>
+        </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-3">
+        {/* Pills de Disponibilidad + Contador */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'all', label: 'Todos' },
+              { id: 'en_stock', label: '🟢 En Stock (Inmediato)' },
+              { id: 'bajo_pedido', label: '🟡 Bajo Pedido' },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setAvailability(pill.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
+                  availability === pill.id
+                    ? 'bg-[#1F2937] text-white border-[#1F2937] shadow-xs'
+                    : 'bg-gray-50 text-gray-700 border-gray-200 hover:border-gray-300'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-3">
             <span className="text-xs font-tech font-bold text-gray-500 uppercase">
               {filteredItems.length} {filteredItems.length === 1 ? 'resultado' : 'resultados'}
             </span>
@@ -257,81 +325,102 @@ export default function CatalogPage() {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredItems.map((part) => (
-            <article
-              key={part.id || part.part_number}
-              className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col"
-            >
-              <Link
-                to={`/repuesto/${encodeURIComponent(part.part_number)}`}
-                className="block h-56 bg-gray-100 overflow-hidden relative group"
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {displayedItems.map((part) => (
+              <article
+                key={part.id || part.part_number}
+                className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col"
               >
-                <img
-                  src={part.imagen_url}
-                  alt={`${part.part_number} - ${part.nombre}`}
-                  loading="lazy"
-                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
-                />
-                {part.marca_repuesto && (
-                  <span className="absolute top-3 right-3 px-2.5 py-1 rounded-md bg-[#1F2937]/90 text-white text-[11px] font-tech font-bold uppercase">
-                    {part.marca_repuesto}
-                  </span>
-                )}
-              </Link>
-
-              <div className="p-5 flex-1 flex flex-col">
-                <div className="mb-3">
-                  {part.en_stock ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      En Stock · Despacho Inmediato Maracaibo
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
-                      <Clock className="w-3.5 h-3.5" />
-                      Bajo Pedido / Consultar
+                <Link
+                  to={`/repuesto/${encodeURIComponent(part.part_number)}`}
+                  className="block h-56 bg-gray-100 overflow-hidden relative group"
+                >
+                  <img
+                    src={part.imagen_url}
+                    alt={`${part.part_number} - ${part.nombre}`}
+                    loading="lazy"
+                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                  />
+                  {part.destacado && (
+                    <span className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-400/95 text-[#1F2937] text-[11px] font-tech font-bold uppercase shadow-xs">
+                      <Star className="w-3 h-3 fill-[#1F2937]" />
+                      Destacado
                     </span>
                   )}
+                  {part.marca_repuesto && (
+                    <span className="absolute top-3 right-3 px-2.5 py-1 rounded-md bg-[#1F2937]/90 text-white text-[11px] font-tech font-bold uppercase">
+                      {part.marca_repuesto}
+                    </span>
+                  )}
+                </Link>
+
+                <div className="p-5 flex-1 flex flex-col">
+                  <div className="mb-3">
+                    {part.en_stock ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        En Stock · Despacho Inmediato Maracaibo
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+                        <Clock className="w-3.5 h-3.5" />
+                        Bajo Pedido / Consultar
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="text-xs font-tech font-bold text-[#E31E24] uppercase tracking-wider mb-1">
+                    OEM: {part.part_number}
+                  </div>
+
+                  <h2 className="text-lg font-bold font-heading text-[#1F2937] leading-snug mb-2 line-clamp-2">
+                    {part.nombre}
+                  </h2>
+
+                  {part.aplicacion_motores && (
+                    <p className="text-xs text-gray-600 mb-4 line-clamp-2">
+                      <span className="font-semibold text-gray-800">Compatibilidad:</span>{' '}
+                      {part.aplicacion_motores}
+                    </p>
+                  )}
+
+                  <div className="mt-auto pt-4 border-t border-gray-100 grid grid-cols-2 gap-2.5">
+                    <Link
+                      to={`/repuesto/${encodeURIComponent(part.part_number)}`}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-gray-300 hover:border-[#1F2937] text-[#1F2937] text-xs font-bold transition"
+                    >
+                      <span>Ver Ficha Técnica</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </Link>
+                    <a
+                      href={buildWhatsAppUrl(part)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#E31E24] hover:bg-[#B91C1C] text-white text-xs font-bold transition"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>WhatsApp</span>
+                    </a>
+                  </div>
                 </div>
+              </article>
+            ))}
+          </div>
 
-                <div className="text-xs font-tech font-bold text-[#E31E24] uppercase tracking-wider mb-1">
-                  OEM: {part.part_number}
-                </div>
-
-                <h2 className="text-lg font-bold font-heading text-[#1F2937] leading-snug mb-2 line-clamp-2">
-                  {part.nombre}
-                </h2>
-
-                {part.aplicacion_motores && (
-                  <p className="text-xs text-gray-600 mb-4 line-clamp-2">
-                    <span className="font-semibold text-gray-800">Compatibilidad:</span>{' '}
-                    {part.aplicacion_motores}
-                  </p>
-                )}
-
-                <div className="mt-auto pt-4 border-t border-gray-100 grid grid-cols-2 gap-2.5">
-                  <Link
-                    to={`/repuesto/${encodeURIComponent(part.part_number)}`}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-gray-300 hover:border-[#1F2937] text-[#1F2937] text-xs font-bold transition"
-                  >
-                    <span>Ver Ficha Técnica</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </Link>
-                  <a
-                    href={buildWhatsAppUrl(part)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#E31E24] hover:bg-[#B91C1C] text-white text-xs font-bold transition"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>WhatsApp</span>
-                  </a>
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
+          {remainingCount > 0 && (
+            <div className="mt-10 text-center">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-white border border-gray-300 hover:border-[#1F2937] text-[#1F2937] font-heading font-bold text-sm shadow-sm hover:shadow-md transition"
+              >
+                <span>Mostrar más repuestos ({remainingCount} restantes)</span>
+                <ChevronDown className="w-4 h-4 text-[#E31E24]" />
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

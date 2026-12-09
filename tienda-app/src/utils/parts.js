@@ -133,6 +133,7 @@ export function mapRepuesto(row) {
     precio_mayor_usd: row.precio_mayor_usd ?? null,
     visible_en_web: row.visible_en_web ?? true,
     forzar_bajo_pedido: Boolean(row.forzar_bajo_pedido),
+    destacado: Boolean(row.destacado),
   };
 }
 

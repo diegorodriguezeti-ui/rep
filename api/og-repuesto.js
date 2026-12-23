@@ -98,6 +98,19 @@ module.exports = async function handler(req, res) {
     description,
     image,
     url: pageUrl,
+    offers: {
+      '@type': 'Offer',
+      url: pageUrl,
+      availability:
+        part?.disponibilidad === 'en_stock'
+          ? 'https://schema.org/InStock'
+          : 'https://schema.org/PreOrder',
+      itemCondition: 'https://schema.org/NewCondition',
+      seller: {
+        '@type': 'Organization',
+        name: 'REP - Rodriguez Equipment Parts',
+      },
+    },
   };
 
   const html = `<!doctype html>

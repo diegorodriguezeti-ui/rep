@@ -56,6 +56,19 @@ export default function PartDetailPage() {
       description: [part.nombre, part.aplicacion_motores, part.notas_tecnicas].filter(Boolean).join('. '),
       image: part.imagen_url,
       url: canonicalUrl,
+      offers: {
+        '@type': 'Offer',
+        url: canonicalUrl,
+        availability:
+          part.disponibilidad === 'en_stock' || part.en_stock
+            ? 'https://schema.org/InStock'
+            : 'https://schema.org/PreOrder',
+        itemCondition: 'https://schema.org/NewCondition',
+        seller: {
+          '@type': 'Organization',
+          name: 'REP - Rodriguez Equipment Parts',
+        },
+      },
     };
 
     const scriptId = 'rep-product-jsonld';

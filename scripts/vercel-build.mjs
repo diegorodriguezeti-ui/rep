@@ -13,8 +13,13 @@ execSync('npm install && npm run build', { cwd: tiendaDir, stdio: 'inherit' });
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
-// 3. Copiar landing page estática
+// 3. Copiar landing page estática y archivos de verificación en raíz
 fs.copyFileSync(path.join(rootDir, 'index.html'), path.join(outDir, 'index.html'));
+for (const entry of fs.readdirSync(rootDir)) {
+  if (/^google.*\.html$/i.test(entry) || entry === 'robots.txt') {
+    fs.copyFileSync(path.join(rootDir, entry), path.join(outDir, entry));
+  }
+}
 for (const folder of ['assets', 'css', 'js']) {
   const src = path.join(rootDir, folder);
   if (fs.existsSync(src)) {

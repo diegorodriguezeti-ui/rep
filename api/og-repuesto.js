@@ -5,23 +5,33 @@ function escapeHtml(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-export default async function handler(req, res) {
-  const { part_number } = req.query;
-  const decodedPart = decodeURIComponent(part_number || '').trim();
+function formatList(val) {
+  if (Array.isArray(val)) return val.filter(Boolean).join(', ');
+  return String(val || '').trim();
+}
 
-  const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
+module.exports = async function handler(req, res) {
+  const rawParam = req.query?.part_number || '';
+  const decodedPart = decodeURIComponent(String(rawParam)).trim();
+
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
 
   let part = null;
 
   if (supabaseUrl && supabaseKey && decodedPart) {
-    const cleanPart = decodedPart.replace(/[-\s_./]/g, '').toLowerCase();
+    const cleanPart = decodedPart.replace(/[^a-zA-Z0-9]/g, '');
+    const filter = cleanPart
+      ? `or=(part_number.ilike.${encodeURIComponent(decodedPart)},part_number_clean.ilike.${encodeURIComponent(cleanPart)})`
+      : `part_number=ilike.${encodeURIComponent(decodedPart)}`;
+
     try {
       const response = await fetch(
-        `${supabaseUrl}/rest/v1/catalogo_publico_web?select=part_number,part_number_clean,nombre,marca_repuesto,aplicacion_motores,imagen_url,notas_tecnicas,disponibilidad&or=(part_number.ilike.${encodeURIComponent(decodedPart)},part_number_clean.eq.${encodeURIComponent(cleanPart)})&limit=1`,
+        `${supabaseUrl}/rest/v1/catalogo_publico_web?select=part_number,part_number_clean,cross_references,nombre,categoria,marca_repuesto,aplicacion_motores,imagen_url,notas_tecnicas,disponibilidad&${filter}&limit=1`,
         {
           headers: {
             apikey: supabaseKey,
@@ -32,40 +42,73 @@ export default async function handler(req, res) {
 
       if (response.ok) {
         const rows = await response.json();
-        if (rows && rows.length > 0) {
+        if (Array.isArray(rows) && rows.length > 0) {
           part = rows[0];
         }
       }
     } catch {
-      // Fallback a meta tags genéricos de REP
+      // Fallback a meta tags genéricos de REP si falla la consulta
     }
   }
 
+  const partNumber = part?.part_number || decodedPart || 'Repuesto Diésel';
+  const partName = part?.nombre || 'Catálogo Técnico de Repuestos Diésel';
+  const engines = formatList(part?.aplicacion_motores);
+  const crossRefs = formatList(part?.cross_references);
+  const availabilityLabel =
+    part?.disponibilidad === 'en_stock'
+      ? 'En Stock · Despacho Inmediato Maracaibo'
+      : part?.disponibilidad === 'bajo_pedido'
+        ? 'Bajo Pedido / Consultar Disponibilidad'
+        : 'Disponible para cotización';
+
   const title = part
-    ? `${part.part_number} — ${part.nombre} | REP Store`
-    : `${decodedPart || 'Repuesto Diésel'} | REP - Rodriguez Equipment Parts`;
+    ? `${partNumber} - ${partName} | REP Maracaibo`
+    : `${partNumber} | REP - Rodriguez Equipment Parts`;
 
   const description = part
     ? [
-        `Repuesto OEM ${part.part_number}`,
+        `Repuesto OEM ${partNumber}: ${partName}`,
         part.marca_repuesto ? `Marca: ${part.marca_repuesto}` : '',
-        part.aplicacion_motores ? `Motores: ${part.aplicacion_motores}` : '',
-        part.disponibilidad ? `Disponibilidad: ${part.disponibilidad}` : '',
-        'REP Store Maracaibo · Envíos a toda Venezuela.',
+        engines ? `Motores: ${engines}` : '',
+        crossRefs ? `Referencias cruzadas: ${crossRefs}` : '',
+        `${availabilityLabel}. Envíos a toda Venezuela.`,
       ]
         .filter(Boolean)
         .join(' · ')
     : 'Catálogo técnico de repuestos diésel OEM y aftermarket premium para Caterpillar, Cummins y Perkins en Maracaibo, Venezuela.';
 
-  const image = part?.imagen_url || `${SITE_URL}/LOGO.png`;
-  const pageUrl = `${SITE_URL}/repuesto/${encodeURIComponent(decodedPart)}`;
+  const rawImage = part?.imagen_url || `${SITE_URL}/LOGO.png`;
+  const image = rawImage.startsWith('http')
+    ? rawImage
+    : `${SITE_URL}${rawImage.startsWith('/') ? '' : '/'}${rawImage}`;
+  const pageUrl = `${SITE_URL}/repuesto/${encodeURIComponent(partNumber)}`;
+
+  const jsonLd = {
+    '@context': 'https://schema.org/',
+    '@type': 'Product',
+    name: `${partNumber} - ${partName}`,
+    sku: partNumber,
+    mpn: partNumber,
+    brand: {
+      '@type': 'Brand',
+      name: part?.marca_repuesto || 'REP / OEM',
+    },
+    category: part?.categoria || 'Repuestos Diésel',
+    description,
+    image,
+    url: pageUrl,
+  };
 
   const html = `<!doctype html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="${escapeHtml(pageUrl)}" />
   <meta property="og:type" content="product" />
   <meta property="og:site_name" content="REP - Rodriguez Equipment Parts" />
   <meta property="og:title" content="${escapeHtml(title)}" />
@@ -76,14 +119,32 @@ export default async function handler(req, res) {
   <meta name="twitter:title" content="${escapeHtml(title)}" />
   <meta name="twitter:description" content="${escapeHtml(description)}" />
   <meta name="twitter:image" content="${escapeHtml(image)}" />
+  <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
 </head>
 <body>
-  <h1>${escapeHtml(title)}</h1>
-  <p>${escapeHtml(description)}</p>
+  <main>
+    <h1>${escapeHtml(partNumber)} — ${escapeHtml(partName)}</h1>
+    <p>${escapeHtml(description)}</p>
+    <img src="${escapeHtml(image)}" alt="${escapeHtml(`${partNumber} - ${partName}`)}" />
+    <section>
+      <h2>Ficha Técnica del Repuesto</h2>
+      <ul>
+        <li><strong>N° de Parte OEM:</strong> ${escapeHtml(partNumber)}</li>
+        ${part?.marca_repuesto ? `<li><strong>Marca:</strong> ${escapeHtml(part.marca_repuesto)}</li>` : ''}
+        ${part?.categoria ? `<li><strong>Categoría:</strong> ${escapeHtml(part.categoria)}</li>` : ''}
+        ${engines ? `<li><strong>Aplicaciones de Motor:</strong> ${escapeHtml(engines)}</li>` : ''}
+        ${crossRefs ? `<li><strong>Referencias Cruzadas:</strong> ${escapeHtml(crossRefs)}</li>` : ''}
+        <li><strong>Disponibilidad:</strong> ${escapeHtml(availabilityLabel)}</li>
+      </ul>
+      ${part?.notas_tecnicas ? `<p><strong>Notas Técnicas:</strong> ${escapeHtml(part.notas_tecnicas)}</p>` : ''}
+    </section>
+    <p><a href="${escapeHtml(pageUrl)}">Ver ficha interactiva en REP Store</a></p>
+  </main>
 </body>
 </html>`;
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Vary', 'User-Agent');
   res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');
   res.status(200).send(html);
-}
+};

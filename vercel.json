@@ -2,6 +2,17 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "node scripts/vercel-build.mjs",
   "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/repuesto/:part_number",
+      "headers": [
+        {
+          "key": "Vary",
+          "value": "User-Agent"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/sitemap.xml",
@@ -13,7 +24,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(WhatsApp|Googlebot|facebookexternalhit|Twitterbot).*"
+          "value": "(?i).*(Googlebot|Google-InspectionTool|GoogleOther|APIs-Google|Bingbot|WhatsApp|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Slackbot|TelegramBot|Discordbot).*"
         }
       ],
       "destination": "/api/og-repuesto.js?part_number=:part_number"

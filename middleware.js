@@ -1,4 +1,4 @@
-const SITE_URL = 'https://reppartsve.com';
+const SITE_URL = 'https://www.reppartsve.com';
 
 export const config = {
   matcher: '/repuesto/:path*',

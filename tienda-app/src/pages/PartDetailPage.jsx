@@ -28,10 +28,19 @@ export default function PartDetailPage() {
     fetchPart();
   }, [decodedPart]);
 
-  // Inyección dinámica de título y JSON-LD (Schema.org/Product sin campo price)
+  // Inyección dinámica de título, canonical y JSON-LD (Schema.org/Product sin campo price)
   useEffect(() => {
     if (!part) return;
-    document.title = `${part.part_number} — ${part.nombre} | REP Store`;
+    document.title = `${part.part_number} - ${part.nombre} | REP Maracaibo`;
+
+    const canonicalUrl = `https://www.reppartsve.com/repuesto/${encodeURIComponent(part.part_number)}`;
+    let canonicalEl = document.querySelector('link[rel="canonical"]');
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalEl);
+    }
+    canonicalEl.setAttribute('href', canonicalUrl);
 
     const jsonLd = {
       '@context': 'https://schema.org',
@@ -46,7 +55,7 @@ export default function PartDetailPage() {
       category: part.categoria || 'Repuestos Diésel',
       description: [part.nombre, part.aplicacion_motores, part.notas_tecnicas].filter(Boolean).join('. '),
       image: part.imagen_url,
-      url: window.location.href,
+      url: canonicalUrl,
     };
 
     const scriptId = 'rep-product-jsonld';

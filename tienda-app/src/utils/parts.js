@@ -90,6 +90,34 @@ function resolveInStock(row) {
 }
 
 /**
+ * Parsea `precio_publico_usd` de forma segura. Devuelve null si es nulo, vacío, NaN o <= 0.
+ */
+export function parsePublicPrice(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return num;
+}
+
+/**
+ * Formatea el precio público exacto a 2 decimales (ej. "125.50") para UI y JSON-LD.
+ */
+export function formatPublicPriceValue(value) {
+  const num = parsePublicPrice(value);
+  if (num === null) return null;
+  return num.toFixed(2);
+}
+
+/**
+ * REGLA ÚNICA:
+ * mostrarPrecioYProduct = precio_publico_usd no nulo, mayor que cero y disponibilidad === 'en_stock'.
+ */
+export function shouldShowPublicPrice(part) {
+  if (!part) return false;
+  return parsePublicPrice(part.precio_publico_usd) !== null && part.disponibilidad === 'en_stock';
+}
+
+/**
  * Normaliza un registro de repuesto proveniente de `catalogo_publico_web` o `inventario_rep`.
  */
 export function mapRepuesto(row) {
@@ -131,6 +159,7 @@ export function mapRepuesto(row) {
     costo_usd: row.costo_usd ?? null,
     precio_detal_usd: row.precio_detal_usd ?? null,
     precio_mayor_usd: row.precio_mayor_usd ?? null,
+    precio_publico_usd: parsePublicPrice(row.precio_publico_usd),
     visible_en_web: row.visible_en_web ?? true,
     forzar_bajo_pedido: Boolean(row.forzar_bajo_pedido),
     destacado: Boolean(row.destacado),

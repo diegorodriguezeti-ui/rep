@@ -22,6 +22,8 @@ import {
   buildWhatsAppUrl,
   mergeUniqueOptions,
   matchesPartSearch,
+  shouldShowPublicPrice,
+  formatPublicPriceValue,
 } from '../utils/parts';
 
 const PAGE_SIZE = 12;
@@ -61,7 +63,7 @@ export default function CatalogPage() {
       const { data, error: sbError } = await supabase
         .from('catalogo_publico_web')
         .select(
-          'id, part_number, part_number_clean, cross_references, cross_references_clean, nombre, categoria, marca_repuesto, aplicacion_motores, imagen_url, notas_tecnicas, disponibilidad, destacado'
+          'id, part_number, part_number_clean, cross_references, cross_references_clean, nombre, categoria, marca_repuesto, aplicacion_motores, imagen_url, notas_tecnicas, disponibilidad, destacado, precio_publico_usd'
         )
         .order('destacado', { ascending: false })
         .order('part_number', { ascending: true });
@@ -327,7 +329,13 @@ export default function CatalogPage() {
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {displayedItems.map((part) => (
+            {displayedItems.map((part) => {
+              const mostrarPrecio = shouldShowPublicPrice(part);
+              const priceStr = mostrarPrecio
+                ? formatPublicPriceValue(part.precio_publico_usd)
+                : null;
+
+              return (
               <article
                 key={part.id || part.part_number}
                 className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col"
@@ -357,7 +365,7 @@ export default function CatalogPage() {
 
                 <div className="p-5 flex-1 flex flex-col">
                   <div className="mb-3">
-                    {part.en_stock ? (
+                    {mostrarPrecio ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         En Stock · Despacho Inmediato Maracaibo
@@ -379,10 +387,21 @@ export default function CatalogPage() {
                   </h2>
 
                   {part.aplicacion_motores && (
-                    <p className="text-xs text-gray-600 mb-4 line-clamp-2">
+                    <p className="text-xs text-gray-600 mb-3 line-clamp-2">
                       <span className="font-semibold text-gray-800">Compatibilidad:</span>{' '}
                       {part.aplicacion_motores}
                     </p>
+                  )}
+
+                  {mostrarPrecio && (
+                    <div className="mb-4 pt-2 flex items-baseline gap-1.5">
+                      <span className="text-2xl font-black font-heading text-[#1F2937]">
+                        ${priceStr}
+                      </span>
+                      <span className="text-xs font-tech font-bold text-gray-500 uppercase">
+                        USD
+                      </span>
+                    </div>
                   )}
 
                   <div className="mt-auto pt-4 border-t border-gray-100 grid grid-cols-2 gap-2.5">
@@ -405,7 +424,8 @@ export default function CatalogPage() {
                   </div>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
 
           {remainingCount > 0 && (

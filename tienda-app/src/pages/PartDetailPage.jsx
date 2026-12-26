@@ -13,7 +13,13 @@ import {
   Layers,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { mapRepuesto, normalizePartNumber, buildWhatsAppUrl } from '../utils/parts';
+import {
+  mapRepuesto,
+  normalizePartNumber,
+  buildWhatsAppUrl,
+  shouldShowPublicPrice,
+  formatPublicPriceValue,
+} from '../utils/parts';
 
 export default function PartDetailPage() {
   const { part_number } = useParams();
@@ -28,7 +34,7 @@ export default function PartDetailPage() {
     fetchPart();
   }, [decodedPart]);
 
-  // Inyección dinámica de título, canonical y JSON-LD (Schema.org/Product sin campo price)
+  // Inyección dinámica de título, canonical y JSON-LD (Product con Offer si aplica, ItemPage si no)
   useEffect(() => {
     if (!part) return;
     document.title = `${part.part_number} - ${part.nombre} | REP Maracaibo`;
@@ -42,36 +48,65 @@ export default function PartDetailPage() {
     }
     canonicalEl.setAttribute('href', canonicalUrl);
 
-    const jsonLd = {
-      '@context': 'https://schema.org',
-      '@type': 'Product',
-      name: `${part.part_number} - ${part.nombre}`,
-      sku: part.part_number,
-      mpn: part.part_number,
-      brand: {
-        '@type': 'Brand',
-        name: part.marca_repuesto || 'REP / OEM',
-      },
-      category: part.categoria || 'Repuestos Diésel',
-      description: [part.nombre, part.aplicacion_motores, part.notas_tecnicas].filter(Boolean).join('. '),
-      image: part.imagen_url,
-      url: canonicalUrl,
-      offers: {
-        '@type': 'Offer',
-        url: canonicalUrl,
-        availability:
-          part.disponibilidad === 'en_stock' || part.en_stock
-            ? 'https://schema.org/InStock'
-            : 'https://schema.org/PreOrder',
-        itemCondition: 'https://schema.org/NewCondition',
-        seller: {
-          '@type': 'Organization',
-          name: 'REP - Rodriguez Equipment Parts',
-        },
-      },
-    };
+    const mostrarPrecioYProduct = shouldShowPublicPrice(part);
+    const priceStr = mostrarPrecioYProduct
+      ? formatPublicPriceValue(part.precio_publico_usd)
+      : null;
 
+    const description = [part.nombre, part.aplicacion_motores, part.notas_tecnicas]
+      .filter(Boolean)
+      .join('. ');
+
+    const jsonLd = mostrarPrecioYProduct
+      ? {
+          '@context': 'https://schema.org',
+          '@type': 'Product',
+          name: `${part.part_number} - ${part.nombre}`,
+          sku: part.part_number,
+          mpn: part.part_number,
+          brand: {
+            '@type': 'Brand',
+            name: part.marca_repuesto || 'REP / OEM',
+          },
+          category: part.categoria || 'Repuestos Diésel',
+          description,
+          image: part.imagen_url,
+          url: canonicalUrl,
+          offers: {
+            '@type': 'Offer',
+            url: canonicalUrl,
+            price: priceStr,
+            priceCurrency: 'USD',
+            availability: 'https://schema.org/InStock',
+            itemCondition: 'https://schema.org/NewCondition',
+            seller: {
+              '@type': 'Organization',
+              name: 'REP - Rodriguez Equipment Parts',
+            },
+          },
+        }
+      : {
+          '@context': 'https://schema.org',
+          '@type': 'ItemPage',
+          name: `${part.part_number} - ${part.nombre}`,
+          description,
+          url: canonicalUrl,
+          primaryImageOfPage: {
+            '@type': 'ImageObject',
+            url: part.imagen_url,
+          },
+          about: {
+            '@type': 'Thing',
+            name: `${part.part_number} - ${part.nombre}`,
+            description,
+          },
+        };
+
+    // Reutilizar el nodo inyectado por middleware.js para evitar JSON-LD duplicado
     const scriptId = 'rep-product-jsonld';
+    document.querySelectorAll('script[type="application/ld+json"]').forEach((el) => {
+      if (el.id !== scriptId) el.remove();
+    });
     let scriptEl = document.getElementById(scriptId);
     if (!scriptEl) {
       scriptEl = document.createElement('script');
@@ -101,7 +136,7 @@ export default function PartDetailPage() {
       const { data, error: sbError } = await supabase
         .from('catalogo_publico_web')
         .select(
-          'id, part_number, part_number_clean, cross_references, cross_references_clean, nombre, categoria, marca_repuesto, aplicacion_motores, imagen_url, notas_tecnicas, disponibilidad'
+          'id, part_number, part_number_clean, cross_references, cross_references_clean, nombre, categoria, marca_repuesto, aplicacion_motores, imagen_url, notas_tecnicas, disponibilidad, precio_publico_usd'
         )
         .or(`part_number.ilike.${decodedPart},part_number_clean.eq.${cleanTarget}`)
         .limit(1);
@@ -169,6 +204,11 @@ export default function PartDetailPage() {
     );
   }
 
+  const mostrarPrecioYProduct = shouldShowPublicPrice(part);
+  const priceStr = mostrarPrecioYProduct
+    ? formatPublicPriceValue(part.precio_publico_usd)
+    : null;
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
       <div className="mb-6">
@@ -194,7 +234,7 @@ export default function PartDetailPage() {
         {/* Especificaciones Técnicas */}
         <div className="p-6 sm:p-8 flex flex-col">
           <div className="flex flex-wrap items-center gap-2 mb-4">
-            {part.en_stock ? (
+            {mostrarPrecioYProduct ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
                 <CheckCircle2 className="w-4 h-4" />
                 En Stock · Despacho Inmediato Maracaibo
@@ -202,7 +242,7 @@ export default function PartDetailPage() {
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
                 <Clock className="w-4 h-4" />
-                Bajo Pedido / Consultar Disponibilidad
+                Bajo Pedido / Consultar
               </span>
             )}
             {part.marca_repuesto && (
@@ -216,9 +256,23 @@ export default function PartDetailPage() {
             N° de Parte OEM: {part.part_number}
           </div>
 
-          <h1 className="text-2xl sm:text-3xl font-black font-heading text-[#1F2937] leading-tight mb-6">
+          <h1 className="text-2xl sm:text-3xl font-black font-heading text-[#1F2937] leading-tight mb-4">
             {part.nombre}
           </h1>
+
+          {mostrarPrecioYProduct && (
+            <div className="mb-6 p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-baseline justify-between">
+              <span className="text-xs font-tech font-bold uppercase text-emerald-800">
+                Precio de Venta
+              </span>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-3xl font-black font-heading text-[#1F2937]">
+                  ${priceStr}
+                </span>
+                <span className="text-xs font-tech font-bold text-gray-600 uppercase">USD</span>
+              </div>
+            </div>
+          )}
 
           <div className="space-y-4 text-sm flex-1">
             {part.cross_references && (

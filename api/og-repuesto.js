@@ -1,4 +1,6 @@
 const SITE_URL = 'https://www.reppartsve.com';
+const PUBLIC_COLUMNS =
+  'part_number,part_number_clean,cross_references,nombre,categoria,marca_repuesto,aplicacion_motores,imagen_url,notas_tecnicas,disponibilidad,precio_publico_usd';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -12,6 +14,13 @@ function escapeHtml(str) {
 function formatList(val) {
   if (Array.isArray(val)) return val.filter(Boolean).join(', ');
   return String(val || '').trim();
+}
+
+function parsePublicPrice(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return num;
 }
 
 module.exports = async function handler(req, res) {
@@ -31,7 +40,7 @@ module.exports = async function handler(req, res) {
 
     try {
       const response = await fetch(
-        `${supabaseUrl}/rest/v1/catalogo_publico_web?select=part_number,part_number_clean,cross_references,nombre,categoria,marca_repuesto,aplicacion_motores,imagen_url,notas_tecnicas,disponibilidad&${filter}&limit=1`,
+        `${supabaseUrl}/rest/v1/catalogo_publico_web?select=${PUBLIC_COLUMNS}&${filter}&limit=1`,
         {
           headers: {
             apikey: supabaseKey,
@@ -55,12 +64,15 @@ module.exports = async function handler(req, res) {
   const partName = part?.nombre || 'Catálogo Técnico de Repuestos Diésel';
   const engines = formatList(part?.aplicacion_motores);
   const crossRefs = formatList(part?.cross_references);
-  const availabilityLabel =
-    part?.disponibilidad === 'en_stock'
-      ? 'En Stock · Despacho Inmediato Maracaibo'
-      : part?.disponibilidad === 'bajo_pedido'
-        ? 'Bajo Pedido / Consultar Disponibilidad'
-        : 'Disponible para cotización';
+
+  // REGLA ÚNICA: mostrarPrecioYProduct = precio_publico_usd no nulo, > 0 y disponibilidad === 'en_stock'
+  const validPrice = parsePublicPrice(part?.precio_publico_usd);
+  const mostrarPrecioYProduct = validPrice !== null && part?.disponibilidad === 'en_stock';
+  const priceStr = mostrarPrecioYProduct ? validPrice.toFixed(2) : null;
+
+  const availabilityLabel = mostrarPrecioYProduct
+    ? 'En Stock · Despacho Inmediato Maracaibo'
+    : 'Bajo Pedido / Consultar';
 
   const title = part
     ? `${partNumber} - ${partName} | REP Maracaibo`
@@ -69,6 +81,7 @@ module.exports = async function handler(req, res) {
   const description = part
     ? [
         `Repuesto OEM ${partNumber}: ${partName}`,
+        mostrarPrecioYProduct ? `Precio: $${priceStr} USD` : '',
         part.marca_repuesto ? `Marca: ${part.marca_repuesto}` : '',
         engines ? `Motores: ${engines}` : '',
         crossRefs ? `Referencias cruzadas: ${crossRefs}` : '',
@@ -84,34 +97,52 @@ module.exports = async function handler(req, res) {
     : `${SITE_URL}${rawImage.startsWith('/') ? '' : '/'}${rawImage}`;
   const pageUrl = `${SITE_URL}/repuesto/${encodeURIComponent(partNumber)}`;
 
-  const jsonLd = {
-    '@context': 'https://schema.org/',
-    '@type': 'Product',
-    name: `${partNumber} - ${partName}`,
-    sku: partNumber,
-    mpn: partNumber,
-    brand: {
-      '@type': 'Brand',
-      name: part?.marca_repuesto || 'REP / OEM',
-    },
-    category: part?.categoria || 'Repuestos Diésel',
-    description,
-    image,
-    url: pageUrl,
-    offers: {
-      '@type': 'Offer',
-      url: pageUrl,
-      availability:
-        part?.disponibilidad === 'en_stock'
-          ? 'https://schema.org/InStock'
-          : 'https://schema.org/PreOrder',
-      itemCondition: 'https://schema.org/NewCondition',
-      seller: {
-        '@type': 'Organization',
-        name: 'REP - Rodriguez Equipment Parts',
-      },
-    },
-  };
+  const jsonLd = mostrarPrecioYProduct
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: `${partNumber} - ${partName}`,
+        sku: partNumber,
+        mpn: partNumber,
+        brand: {
+          '@type': 'Brand',
+          name: part?.marca_repuesto || 'REP / OEM',
+        },
+        category: part?.categoria || 'Repuestos Diésel',
+        description,
+        image,
+        url: pageUrl,
+        offers: {
+          '@type': 'Offer',
+          url: pageUrl,
+          price: priceStr,
+          priceCurrency: 'USD',
+          availability: 'https://schema.org/InStock',
+          itemCondition: 'https://schema.org/NewCondition',
+          seller: {
+            '@type': 'Organization',
+            name: 'REP - Rodriguez Equipment Parts',
+          },
+        },
+      }
+    : {
+        '@context': 'https://schema.org',
+        '@type': 'ItemPage',
+        name: `${partNumber} - ${partName}`,
+        description,
+        url: pageUrl,
+        primaryImageOfPage: {
+          '@type': 'ImageObject',
+          url: image,
+        },
+        about: {
+          '@type': 'Thing',
+          name: `${partNumber} - ${partName}`,
+          description,
+        },
+      };
+
+  const ogType = mostrarPrecioYProduct ? 'product' : 'website';
 
   const html = `<!doctype html>
 <html lang="es">
@@ -122,7 +153,7 @@ module.exports = async function handler(req, res) {
   <meta name="description" content="${escapeHtml(description)}" />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="${escapeHtml(pageUrl)}" />
-  <meta property="og:type" content="product" />
+  <meta property="og:type" content="${ogType}" />
   <meta property="og:site_name" content="REP - Rodriguez Equipment Parts" />
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
@@ -132,12 +163,13 @@ module.exports = async function handler(req, res) {
   <meta name="twitter:title" content="${escapeHtml(title)}" />
   <meta name="twitter:description" content="${escapeHtml(description)}" />
   <meta name="twitter:image" content="${escapeHtml(image)}" />
-  <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
+  <script id="rep-product-jsonld" type="application/ld+json">${JSON.stringify(jsonLd)}</script>
 </head>
 <body>
   <main>
     <h1>${escapeHtml(partNumber)} — ${escapeHtml(partName)}</h1>
     <p>${escapeHtml(description)}</p>
+    ${mostrarPrecioYProduct ? `<p><strong>Precio:</strong> $${escapeHtml(priceStr)} USD</p>` : ''}
     <img src="${escapeHtml(image)}" alt="${escapeHtml(`${partNumber} - ${partName}`)}" />
     <section>
       <h2>Ficha Técnica del Repuesto</h2>
